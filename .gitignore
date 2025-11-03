@@ -1,0 +1,34 @@
+# Node.js (Pour Strapi)
+/node_modules
+/.cache
+/build
+.npm
+.eslintcache
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Python (Pour Flask/LangChain)
+/venv                 # Environnement virtuel Python
+__pycache__/          # Fichiers compilés Python
+*.pyc
+*.pyo
+*.pyd
+*.egg
+.pytest_cache/
+
+
+# Fichiers de configuration contenant des clés secrètes
+.env                 
+.env.local
+
+# Le répertoire qui stocke les vecteurs et les index ChromaDB
+/chroma_data          
+
+# ------------------------------------
+# 5. Fichiers Systèmes et Editeurs
+# ------------------------------------
+
+Thumbs.db             # Windows
+*.sublime-workspace
+*.vscode/
