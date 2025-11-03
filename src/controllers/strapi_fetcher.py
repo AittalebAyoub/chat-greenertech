@@ -102,46 +102,103 @@ def fetch_services() -> list[Document]:
 
 # --- Méthode 2 : Fetch Articles ---
 
-def fetch_articles() -> list[Document]:
-    """Récupère tous les articles et les convertit en Documents LangChain."""
+def fetch_blogs() -> list[Document]:
+    """Récupère tous les articles de blog et les convertit en Documents LangChain."""
     
-    strapi_data = _make_request("articles") # Assurez-vous que 'articles' est le nom de l'API
+    
+    strapi_data = _make_request("blogs") 
     documents = []
 
     for item in strapi_data:
-        attributes = item.get('attributes', {})
-        article_id = item.get('id')
+        # Les champs sont directement sous 'item'
+        blog_id = item.get('id')
         
-        # 🚨 Champs spécifiques aux Articles (à ajuster si besoin)
-        title = attributes.get('Titre', 'Titre non spécifié')
-        content = attributes.get('Contenu') 
+        title = item.get('titre', 'Titre de blog non spécifié')
+        author = item.get('auteur', 'Auteur inconnu')
+        pub_date = item.get('date_publication', 'Non daté')
+        read_time = item.get('temps_lecture', 0)
         
-        if content and article_id:
-            # Création du contenu de la page : on peut combiner Titre et Contenu pour une meilleure recherche
-            page_content = f"Titre de l'Article: {title}\nContenu: {content}"
+        # Le contenu est dans le tableau de composants 'content'
+        content_components = item.get('content', [])
+        
+        # Utiliser la fonction utilitaire mise à jour pour extraire le texte
+        blog_content = extract_rich_text(content_components)
+        
+        if blog_id and blog_content:
+            # Création du contenu de la page : inclure le titre et l'auteur pour le contexte
+            page_content = (
+                f"**BLOG ARTICLE**\n"
+                f"Titre: {title}\n"
+                f"Auteur: {author}\n"
+                f"Date: {pub_date} (Lecture: {read_time} min)\n"
+                f"--------------------------------------\n"
+                f"CONTENU COMPLET:\n{blog_content}"
+            )
             
             documents.append(
                 Document(
                     page_content=page_content,
                     metadata={
-                        'source': f"Article ID: {article_id}", 
-                        'type': 'Article',
+                        'source': f"Blog ID: {blog_id}", 
+                        'type': 'Blog',
                         'title': title
                     }
                 )
             )
-    print(f"Chargement réussi : {len(documents)} articles.")
+    print(f"Chargement réussi : {len(documents)} articles de blog.")
     return documents
 
+# --- Méthode 2 : Fetch Partners ---
+
+def fetch_partners() -> list[Document]:
+    """Récupère tous les partenaires et les convertit en Documents LangChain."""
+    
+    
+    strapi_data = _make_request("partenaires") 
+    documents = []
+
+    for item in strapi_data:
+        # Les champs sont directement sous 'item'
+        partner_id = item.get('id')
+        name = item.get('nom', 'Partenaire non spécifié')
+        website = item.get('site_web', 'Non spécifié')
+        
+        # description = item.get('description', '') 
+        description = "Pas de description détaillée disponible pour le moment." 
+        
+        if partner_id and name:
+            # Création du contenu de la page : Très factuel.
+            page_content = (
+                f"**FICHE PARTENAIRE STRATEGIQUE**\n"
+                f"Nom de l'Organisation: {name}\n"
+                f"Site Web: {website}\n"
+                f"Rôle/Description: {description}"
+            )
+            
+            documents.append(
+                Document(
+                    page_content=page_content,
+                    metadata={
+                        'source': f"Partenaire ID: {partner_id}", 
+                        'type': 'Partenaire',
+                        'name': name
+                    }
+                )
+            )
+    print(f"Chargement réussi : {len(documents)} partenaires.")
+    return documents
 
 # --- Fonction d'Agrégation ---
-
 def fetch_all_content() -> list[Document]:
     """Appelle toutes les fonctions de récupération et agrège les résultats."""
     all_docs = []
-    all_docs.extend(fetch_articles())
+    
+    # Récupération des contenus principaux
     all_docs.extend(fetch_services())
+    all_docs.extend(fetch_blogs()) 
+    all_docs.extend(fetch_partners())
+    
     return all_docs
 
 print("Documents")
-print(fetch_services())
+print(len(fetch_all_content()))
