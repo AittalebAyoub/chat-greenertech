@@ -9,7 +9,8 @@ yarn-debug.log*
 yarn-error.log*
 
 # Python (Pour Flask/LangChain)
-/venv                 # Environnement virtuel Python
+.venv     
+/.venv            # Environnement virtuel Python
 __pycache__/          # Fichiers compilés Python
 *.pyc
 *.pyo

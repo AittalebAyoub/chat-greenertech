@@ -1,2 +1,4 @@
 langchain
 requests
+python-dotenv
+langchain-core
