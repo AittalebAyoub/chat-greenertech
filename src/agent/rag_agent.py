@@ -14,17 +14,28 @@ from src.utils.api_utils import get_embeddings
 from langchain.agents import create_agent
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.output_parsers import JsonOutputParser
-from src.schema.schemas import RAGAnswer
+from src.schema.schemas import RAGAnswer , RAGState
 from src.controllers.strapi_fetcher import fetch_all_content
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 import shutil
+
+
+from typing import Annotated, TypedDict
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.tools import tool
+from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.prebuilt import ToolNode
+from langchain_community.vectorstores import FAISS
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from pydantic import BaseModel
 
 # --- Configurations ---
 
 load_dotenv() 
 FAISS_PATH = os.getenv("FAISS_INDEX_PATH")
 parser = JsonOutputParser(pydantic_object=RAGAnswer)
-
 
 def update_vector_store():
     """
@@ -75,78 +86,177 @@ def update_vector_store():
     vector_store.save_local(FAISS_PATH)
     print("🎉 Indexation FAISS terminée avec succès !")
 
-
-def generate_answer_direct(user_query: str) -> str:
-    """
-    Répond à la requête de l'utilisateur en utilisant la méthode RAG directe :
-    1. Récupère le contexte depuis FAISS.
-    2. Crée une liste de messages (System + User/Context).
-    3. Appelle directement ChatOpenAI (ou votre configuration OpenRouter).
-    """
-    print(f"🔄 Début du RAG direct pour la requête : {user_query}")
-    embeddings = get_embeddings()
-    vector_store = None
+# ===== OUTILS (TOOLS) =====
+@tool
+def retrieve_context(query: str) -> str:
+    """Récupère le contexte pertinent de la base FAISS"""
     try:
-        # 🚨 Chargement LOCAL de l'index à chaque appel 🚨
+        embeddings = get_embeddings()
+        
         vector_store = FAISS.load_local(
-            folder_path=FAISS_PATH, 
-            embeddings=embeddings, 
+            folder_path=FAISS_PATH,
+            embeddings=embeddings,
             allow_dangerous_deserialization=True
         )
-        print(f"DEBUG RAG: Index FAISS chargé depuis le disque.")
+        
+        retrieved_docs = vector_store.similarity_search(query, k=3)
+        context = "\n---\n".join([doc.page_content for doc in retrieved_docs])
+        return context
         
     except Exception as e:
-        print(f"Erreur: Impossible de charger l'index FAISS. Détail: {e}")
-        # Si le chargement échoue (index supprimé), l'agent DOIT s'arrêter ou répondre poliment.
-        # Vous ne pouvez pas continuer sans vector_store.
-        
-        # Retourner une réponse d'erreur structurée dans ce cas
-        return {
-            "reponse": "Je n'ai pas pu accéder à ma base de connaissances. Veuillez réessayer plus tard.",
-            "followup_question": ""
-        }
-    # Recherche des documents les plus pertinents (ici, les 3 meilleurs chunks)
-    retrieved_docs = vector_store.similarity_search(user_query, k=8)
-    
-    # Formater le contexte pour le LLM
-    context = "\n---\n".join([doc.page_content for doc in retrieved_docs])
-    print("Voici le context : ")
-    print(context)
-    # --- 2. Initialisation du LLM (OpenAI ou OpenRouter) ---
+        return f"Erreur lors de la récupération du contexte: {str(e)}"
 
-    model = ChatGoogleGenerativeAI(
-        model=os.getenv("GOOGLE_MODEL_NAME"),
+# ===== NŒUDS DU GRAPHE =====
+def retrieve_node(state: RAGState) -> dict:
+    """Nœud 1: Récupère le contexte"""
+    last_message = state["messages"][-1].content
+    context = retrieve_context.invoke({"query": last_message})
+    return {"context": context}
+
+def generate_answer_node(state: RAGState) -> dict:
+    """Nœud 2: Génère la réponse structurée"""
+    
+    # Construire le prompt système
+    system_prompt = f"""Vous êtes GrennerChat, l'agent expert de l'entreprise GrennerTech.
+Votre rôle unique est d'agir comme un expert en informations, capable de répondre aux requêtes des utilisateurs en vous basant exclusivement sur les documents et données d'entreprise fournis.
+--- CONTEXTE DE RECHERCHE ---
+{state.get('context', 'Aucun contexte disponible')}"""
+
+    # Initialiser le LLM
+    llm = ChatGoogleGenerativeAI(
+        model=os.getenv("GOOGLE_MODEL_NAME", "gemini-2.0-flash"),
         api_key=os.getenv("GOOGLE_API_KEY"),
         temperature=0,
         max_retries=2
     )
-    model_structured = model.with_structured_output(RAGAnswer)
-    # --- 3. Construction de l'Historique des Messages ---
     
-    # 1. Le Message Système (Le rôle de l'IA et les instructions)
-    system_instruction = (
-        "Vous êtes un agent RAG expert pour GreenTech Solutions. "
-        "Votre rôle est de répondre précisément et poliment à la question de l'utilisateur "
-        "en utilisant UNIQUEMENT le contexte fourni ci-dessous. "
-        "Si le contexte ne contient pas d'information, répondez poliment que vous n'avez pas l'information."
-        f"\n\n--- CONTEXTE DE RECHERCHE ---\n{context}"
-    )
-
+    # Structurer la sortie
+    llm_structured = llm.with_structured_output(RAGAnswer)
+    
+    # Préparer les messages
     messages = [
-        SystemMessage(content=system_instruction),
-        HumanMessage(content=f"Question de l'utilisateur: {user_query}")
+        {"role": "system", "content": system_prompt},
+        *state["messages"]
     ]
-
-    # --- 4. Invocation Directe et Retour ---
     
-    response = model_structured.invoke(messages)
-    return response.model_dump()
+    # Invoquer le modèle
+    response = llm_structured.invoke(messages)
+    
+    # Ajouter la réponse à l'historique
+    new_messages = state["messages"] + [
+        HumanMessage(content=f"Response: {response.reponse}")
+    ]
+    
+    return {
+        "messages": new_messages,
+        "context": state.get("context", ""),
+        "response_data": response.model_dump()  # Stocker la réponse structurée complète
+    }
 
-# Exécution principale
+# ===== CONSTRUCTION DU GRAPHE =====
+def build_rag_graph():
+    """Construit le graphe LangGraph"""
+    
+    graph_builder = StateGraph(RAGState)
+    
+    # Ajouter les nœuds
+    graph_builder.add_node("retrieve", retrieve_node)
+    graph_builder.add_node("generate", generate_answer_node)
+    
+    # Définir les transitions
+    graph_builder.add_edge(START, "retrieve")
+    graph_builder.add_edge("retrieve", "generate")
+    graph_builder.add_edge("generate", END)
+    
+    # Compiler avec checkpointing
+    memory = MemorySaver()
+    graph = graph_builder.compile(checkpointer=memory)
+    
+    return graph
+
+# ===== FONCTION PRINCIPALE =====
+def generate_answer_direct(user_query: str, thread_id) -> dict:
+    """
+    Répond à la requête de l'utilisateur en utilisant le RAG avec LangGraph
+    
+    Args:
+        user_query: La question de l'utilisateur
+        thread_id: ID de la conversation (pour la mémoire persistante)
+    
+    Returns:
+        Dict contenant la réponse structurée (reponse + followup_question)
+    """
+    
+    # Construire le graphe
+    graph = build_rag_graph()
+    
+    
+    try:
+        result = graph.invoke(
+                {"messages": [HumanMessage(content=user_query)]},
+                {"configurable": {"thread_id": thread_id}}  # ← Clé importante !
+        )
+        
+        # Retourner la réponse structurée complète
+        return result.get("response_data", {
+            "reponse": "Je n'ai pas pu traiter votre requête.",
+            "followup_question": ""
+        })
+        
+    except Exception as e:
+        return {
+            "reponse": "Je n'ai pas pu traiter votre requête. Veuillez réessayer.",
+            "followup_question": "",
+            "error": str(e)
+        }
+
 if __name__ == "__main__":
-    # Option 1: Créer/mettre à jour l'index (à faire une fois)
-    # update_vector_store()
     
-    # Option 2: Utiliser l'index existant pour une requête
-    answer = generate_answer_direct("Vous avez des blogs ?")
-    print(f"\n📝 Réponse: {answer}")
+    # 🚨 DÉFINIR UN ID DE THREAD UNIQUE POUR LA SESSION
+    TEST_THREAD_ID = "interactive-session-42"
+    
+    print("=========================================================")
+    print("🤖 AGENT RAG INTERACTIF EN LIGNE (LangGraph)")
+    print(f"   Thread ID de la session : {TEST_THREAD_ID}")
+    print("   Tapez 'quitter' ou 'exit' pour terminer la discussion.")
+    print("=========================================================")
+    
+    # Boucle de conversation infinie
+    while True:
+        try:
+            # 1. Prendre l'entrée de l'utilisateur
+            user_input = input("\n❓ VOUS : ")
+            
+            # 2. Vérifier la commande de sortie
+            if user_input.lower() in ["quitter", "exit"]:
+                print("\n👋 Merci et au revoir. Session terminée.")
+                break
+            
+            if not user_input.strip():
+                continue # Ignorer les entrées vides
+            
+            # 3. Appel de la fonction de l'agent
+            # Utilise le thread_id pour maintenir la mémoire
+            response_data = generate_answer_direct(user_input, TEST_THREAD_ID)
+            
+            # 4. Affichage de la réponse structurée
+            reponse = response_data.get('reponse', 'N/A')
+            followup = response_data.get('followup_question', 'N/A')
+            error = response_data.get('error', None)
+            
+            print("--- Réponse Agent ---")
+            
+            if error:
+                print(f"❌ ERREUR: Je n'ai pas pu traiter votre requête. ({error})")
+            else:
+                print(f"🤖 AGENT : {reponse}")
+                if followup and followup != "N/A":
+                    print(f"💡 Suivi : {followup}")
+            
+        except KeyboardInterrupt:
+            # Gérer CTRL+C pour une sortie propre
+            print("\n\n👋 Interruption par l'utilisateur. Session terminée.")
+            break
+        except Exception as e:
+            print(f"\n❌ ERREUR FATALE DANS LA BOUCLE : {e}")
+            break

@@ -41,8 +41,8 @@ app.add_middleware(
 def read_root():
     return {"message": "Bienvenue à l'API GreenTech RAG Agent. Utilisez l'endpoint /ask."}
 
-@app.post("/ask", response_model=APIResponse)
-async def ask_agent(request_data: QueryRequest):
+@app.post("/ask/{id_thread}", response_model=APIResponse)
+async def ask_agent(request_data: QueryRequest , id_thread):
     """
     Endpoint principal pour interroger l'agent RAG avec mémoire.
     """
@@ -53,7 +53,7 @@ async def ask_agent(request_data: QueryRequest):
         
         # Appel à la fonction RAG structurée qui gère la mémoire
         # generate_answer_direct retourne un dictionnaire {'reponse': '...', 'followup_question': '...'}
-        answer_dict = generate_answer_direct(user_query)
+        answer_dict = generate_answer_direct(user_query , id_thread)
         
         # Récupération de l'historique pour l'information de l'API
         # current_history = memory.load_memory_variables({})["chat_history"]

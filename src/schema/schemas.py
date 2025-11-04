@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
-
+from typing import Annotated, TypedDict
+from langchain_core.messages import BaseMessage, HumanMessage
 class RAGAnswer(BaseModel):
     """Schéma de sortie structuré pour l'agent RAG."""
     
@@ -26,3 +27,11 @@ class APIResponse(BaseModel):
     response_data: RAGResponseData
     full_history_length: int
     status: str = "success"
+
+# ===== STATE DEFINITION =====
+class RAGState(TypedDict):
+    """État du graphe LangGraph"""
+    messages: Annotated[list[BaseMessage], "Messages de conversation"]
+    context: str = ""
+    retrieved_docs: list = []
+    response_data: dict = {}  
