@@ -1,4 +1,11 @@
+faiss-cpu
 langchain
 requests
 python-dotenv
 langchain-core
+langchain-community
+langchain-openai
+sentence-transformers
+langchain-text-splitters
+pydantic
+pydantic-settings

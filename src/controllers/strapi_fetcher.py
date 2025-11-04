@@ -199,6 +199,3 @@ def fetch_all_content() -> list[Document]:
     all_docs.extend(fetch_partners())
     
     return all_docs
-
-print("Documents")
-print(len(fetch_all_content()))

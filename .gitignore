@@ -25,7 +25,7 @@ __pycache__/          # Fichiers compilés Python
 
 # Le répertoire qui stocke les vecteurs et les index ChromaDB
 /chroma_data          
-
+/faiss_data  
 # ------------------------------------
 # 5. Fichiers Systèmes et Editeurs
 # ------------------------------------
