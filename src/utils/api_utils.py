@@ -1,3 +1,9 @@
+import os
+from dotenv import load_dotenv
+from langchain_community.embeddings import HuggingFaceEmbeddings
+
+load_dotenv() 
+
 UNIT_MAP = {
     "POURCENTAGE": "%",
     "DIRHAM": "MAD",
@@ -52,3 +58,8 @@ def extract_rich_text(rich_text_array: list) -> str:
 
     # Nous utilisons un espace double pour séparer les blocs, ce qui est meilleur pour le Text Splitter
     return '\n\n'.join(texts)
+
+def get_embeddings():
+    """Retourne l'instance du modèle d'embeddings HuggingFace."""
+    MODEL_EMBEDDING_NAME = os.getenv("MODEL_EMBEDDING_NAME")
+    return HuggingFaceEmbeddings(model_name=MODEL_EMBEDDING_NAME)

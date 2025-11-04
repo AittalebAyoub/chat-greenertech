@@ -9,3 +9,7 @@ sentence-transformers
 langchain-text-splitters
 pydantic
 pydantic-settings
+langchain-google-genai
+fastapi
+uvicorn
+pydantic
