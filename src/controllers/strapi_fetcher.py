@@ -13,7 +13,7 @@ STRAPI_URL = os.getenv("STRAPI_URL")
 
 def _make_request(content_type: str) -> list:
     """Fonction utilitaire interne pour faire la requête HTTP à Strapi."""
-    endpoint = f"{STRAPI_URL}/{content_type}?populate=*&pagination[limit]=-1"
+    endpoint = f"{STRAPI_URL}/{content_type}?populate=*"
     print(f"Tentative de récupération de l'endpoint: {endpoint}")
     
     try:
