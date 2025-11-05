@@ -1,11 +1,10 @@
 # Fichier : main.py (API FastAPI)
-
 import os
 import json
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
-from src.agent.rag_agent import generate_answer_direct, update_vector_store 
+from src.agent.rag_agent import generer_reponse , update_vector_store 
 from src.schema.schemas import *
 from fastapi import FastAPI, Request, HTTPException, Header
 
@@ -53,7 +52,7 @@ async def ask_agent(request_data: QueryRequest , id_thread):
         
         # Appel à la fonction RAG structurée qui gère la mémoire
         # generate_answer_direct retourne un dictionnaire {'reponse': '...', 'followup_question': '...'}
-        answer_dict = generate_answer_direct(user_query , id_thread)
+        answer_dict = generer_reponse(user_query , id_thread)
         
         # Récupération de l'historique pour l'information de l'API
         # current_history = memory.load_memory_variables({})["chat_history"]
