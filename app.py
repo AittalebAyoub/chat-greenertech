@@ -6,7 +6,13 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from src.agent.rag_agent import generer_reponse , update_vector_store 
 from src.schema.schemas import *
-from fastapi import FastAPI, Request, HTTPException, Header
+from fastapi import FastAPI, Request, HTTPException, Header , UploadFile, File, Form
+
+import torch
+from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
+import tempfile
+
+from typing import Optional
 
 # --- Configuration et Initialisation ---
 
@@ -33,6 +39,35 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+device = "cuda:0" if torch.cuda.is_available() else "cpu"
+torch_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
+
+model_id = "openai/whisper-small"
+
+# Les variables globales (pipe) pour être accessibles dans l'endpoint
+pipe = None
+
+try:
+    print("--- Chargement du modèle Whisper (STT) ---")
+    model = AutoModelForSpeechSeq2Seq.from_pretrained(
+        model_id, torch_dtype=torch_dtype, low_cpu_mem_usage=True, use_safetensors=True
+    )
+    model.to(device)
+
+    processor = AutoProcessor.from_pretrained(model_id)
+
+    pipe = pipeline(
+        "automatic-speech-recognition",
+        model=model,
+        tokenizer=processor.tokenizer,
+        feature_extractor=processor.feature_extractor,
+        torch_dtype=torch_dtype,
+        device=device,
+    )
+    print("Modèle Whisper chargé avec succès.")
+except Exception as e:
+    print(f"Erreur FATALE lors du chargement de Whisper : {e}")
+    # Si le chargement échoue, l'API ne pourra pas traiter l'audio, mais elle continuera pour le texte si possible.
 
 # --- Endpoints FastAPI ---
 
@@ -41,21 +76,55 @@ def read_root():
     return {"message": "Bienvenue à l'API GreenTech RAG Agent. Utilisez l'endpoint /ask."}
 
 @app.post("/ask/{id_thread}", response_model=APIResponse)
-async def ask_agent(request_data: QueryRequest , id_thread):
+async def ask_agent(
+    id_thread: str,
+    query: Optional[str] = Form(None),           # Entrée Texte
+    audio_file: Optional[UploadFile] = File(None) # Entrée Audio
+):
     """
-    Endpoint principal pour interroger l'agent RAG avec mémoire.
+    Endpoint principal pour interroger l'agent RAG avec mémoire, supportant les entrées texte et audio.
     """
+    
+    user_query = None
+    
+    # 2.1. --- Traitement de l'Audio (Prioritaire) ---
+    if audio_file and audio_file.filename and pipe is not None:
+        
+        # Vérification des capacités
+        if pipe is None:
+             raise HTTPException(status_code=503, detail="Le service de reconnaissance vocale n'est pas disponible.")
+        
+        # Sauvegarde temporaire
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp_file:
+            tmp_file.write(await audio_file.read())
+            tmp_file_path = tmp_file.name
+            
+        try:
+            # Transcription STT (Votre pipeline Whisper)
+            print(f"--> Transcription de l'audio pour le thread {id_thread}...")
+            transcription_result = pipe(tmp_file_path)
+            user_query = transcription_result["text"]
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Erreur de transcription audio: {str(e)}")
+        finally:
+            os.remove(tmp_file_path) # Nettoyage
+
+    # 2.2. --- Traitement du Texte Saisi ---
+    elif query:
+        user_query = query
+    
+    # 2.3. --- Validation de l'Entrée ---
+    else:
+        raise HTTPException(status_code=400, detail="Veuillez fournir un texte via 'query' ou un fichier audio via 'audio_file'.")
+        
+    # --- 3. Logique RAG/Agent (votre code d'origine) ---
     try:
-        user_query = request_data.query
+        print(f"--> Requête finale à l'agent : {user_query}")
         
-        print(f"--> Requête API reçue : {user_query}")
+        # Appel à votre fonction RAG structurée (generer_reponse)
+        answer_dict = generer_reponse(user_query, id_thread)
         
-        # Appel à la fonction RAG structurée qui gère la mémoire
-        # generate_answer_direct retourne un dictionnaire {'reponse': '...', 'followup_question': '...'}
-        answer_dict = generer_reponse(user_query , id_thread)
-        
-        # Récupération de l'historique pour l'information de l'API
-        # current_history = memory.load_memory_variables({})["chat_history"]
+
         
         # Validation et retour de la réponse structurée
         response_data = RAGResponseData(**answer_dict)
@@ -63,13 +132,12 @@ async def ask_agent(request_data: QueryRequest , id_thread):
         return APIResponse(
             query=user_query,
             response_data=response_data,
-            full_history_length=len(user_query)
+            full_history_length=0
         )
 
     except Exception as e:
-        print(f"Erreur interne lors du traitement de la requête : {e}")
-        # Renvoyer une erreur 500 générique
-        raise HTTPException(status_code=500, detail=f"Erreur serveur interne: {str(e)}")
+        print(f"Erreur interne lors du traitement de la requête RAG : {e}")
+        raise HTTPException(status_code=500, detail=f"Erreur serveur interne dans l'agent RAG: {str(e)}")
 
 
 @app.post("/strapi-webhook-receiver")

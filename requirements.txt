@@ -13,3 +13,6 @@ langchain-google-genai
 fastapi
 uvicorn
 pydantic
+transformers
+accelerate
+python-multipart
