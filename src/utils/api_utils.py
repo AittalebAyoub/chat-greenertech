@@ -1,8 +1,16 @@
 import os
 from dotenv import load_dotenv
 from langchain_community.embeddings import HuggingFaceEmbeddings
+import wave
+import json
+import base64
+import io
+from google import genai
+from google.genai import types
+import base64
 
 load_dotenv() 
+client = genai.Client(api_key=os.getenv("GOOGLE_API_KEY_AUDIO"))
 
 UNIT_MAP = {
     "POURCENTAGE": "%",
@@ -63,3 +71,49 @@ def get_embeddings():
     """Retourne l'instance du modèle d'embeddings HuggingFace."""
     MODEL_EMBEDDING_NAME = os.getenv("MODEL_EMBEDDING_NAME")
     return HuggingFaceEmbeddings(model_name=MODEL_EMBEDDING_NAME)
+
+
+def wave_file(filename, pcm, channels=1, rate=24000, sample_width=2):
+   with wave.open(filename, "wb") as wf:
+      wf.setnchannels(channels)
+      wf.setsampwidth(sample_width)
+      wf.setframerate(rate)
+      wf.writeframes(pcm)
+
+def get_audio(agent_reponse):
+    try:
+        response = client.models.generate_content(
+           model="gemini-2.5-flash-preview-tts",
+           contents=agent_reponse,
+           config=types.GenerateContentConfig(
+              response_modalities=["AUDIO"],
+              speech_config=types.SpeechConfig(
+                  voice_config=types.VoiceConfig(
+                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                         voice_name='Puck', 
+                     )
+                  )
+              ),
+           )
+        )
+        
+        audio_data_bytes = response.candidates[0].content.parts[0].inline_data.data
+        mime_type = response.candidates[0].content.parts[0].inline_data.mime_type 
+
+        file_name = 'audios/out_audio.wav'
+        wave_file(
+            filename=file_name, 
+            pcm=audio_data_bytes, 
+            channels=1, 
+            rate=24000, 
+            sample_width=2 
+        )
+        # 4. Encodage de l'audio en Base64
+        audio_base64 = base64.b64encode(audio_data_bytes).decode('utf-8')
+
+        # 5. Retour de la réponse JSON complète
+        return audio_base64 , mime_type 
+
+    except Exception as e:
+        print(f'utils erreur ; {e}')
+        return None , "audio/wav"

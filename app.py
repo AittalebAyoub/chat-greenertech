@@ -13,7 +13,7 @@ from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
 import tempfile
 
 from typing import Optional
-
+from src.utils.api_utils import wave_file , get_audio
 # --- Configuration et Initialisation ---
 
 # Charge les variables d'environnement
@@ -78,8 +78,8 @@ def read_root():
 @app.post("/ask/{id_thread}", response_model=APIResponse)
 async def ask_agent(
     id_thread: str,
-    query: Optional[str] = Form(None),           # Entrée Texte
-    audio_file: Optional[UploadFile] = File(None) # Entrée Audio
+    query: Optional[str] = Form(None),           
+    audio_file: Optional[UploadFile] = File(None) 
 ):
     """
     Endpoint principal pour interroger l'agent RAG avec mémoire, supportant les entrées texte et audio.
@@ -124,15 +124,17 @@ async def ask_agent(
         # Appel à votre fonction RAG structurée (generer_reponse)
         answer_dict = generer_reponse(user_query, id_thread)
         
-
+       
+    
         
         # Validation et retour de la réponse structurée
         response_data = RAGResponseData(**answer_dict)
-
+        audio_base64 , audio_mime_type = get_audio(response_data.reponse + " " + response_data.followup_question)
         return APIResponse(
             query=user_query,
             response_data=response_data,
-            full_history_length=0
+            audio_base64=audio_base64,
+            audio_mime_type=audio_mime_type
         )
 
     except Exception as e:

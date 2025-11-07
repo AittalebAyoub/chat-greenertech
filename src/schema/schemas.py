@@ -1,6 +1,8 @@
 from pydantic import BaseModel, Field
 from typing import Annotated, TypedDict
 from langchain_core.messages import BaseMessage, HumanMessage
+from typing import Optional
+
 class RAGAnswer(BaseModel):
     """Schéma de sortie structuré pour l'agent RAG."""
     
@@ -25,7 +27,8 @@ class RAGResponseData(BaseModel):
 class APIResponse(BaseModel):
     query: str
     response_data: RAGResponseData
-    full_history_length: int
+    audio_base64: Optional[str] = None
+    audio_mime_type: Optional[str] = None
     status: str = "success"
 
 # ===== STATE DEFINITION =====
