@@ -197,7 +197,7 @@ async def handle_strapi_webhook(
 
 @app.post('/update_index')
 def update_kb():
-    """Endpoint pour déclencher manuellement la mise à jour de l'index FAISS."""
+    """Endpoint pour déclencher manuellement la mise à jour de la base de connaissances."""
     try:
         update_vector_store()
         return {

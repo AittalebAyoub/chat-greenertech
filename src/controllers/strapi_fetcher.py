@@ -163,8 +163,7 @@ def fetch_partners() -> list[Document]:
         name = item.get('nom', 'Partenaire non spécifié')
         website = item.get('site_web', 'Non spécifié')
         
-        # description = item.get('description', '') 
-        description = "Pas de description détaillée disponible pour le moment." 
+        description = item.get('description', '') 
         
         if partner_id and name:
             # Création du contenu de la page : Très factuel.

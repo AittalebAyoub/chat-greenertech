@@ -99,7 +99,6 @@ def get_audio(agent_reponse):
         
         audio_data_bytes = response.candidates[0].content.parts[0].inline_data.data
         mime_type = response.candidates[0].content.parts[0].inline_data.mime_type 
-
         file_name = 'audios/out_audio.wav'
         wave_file(
             filename=file_name, 

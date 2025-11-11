@@ -17,3 +17,8 @@ transformers
 accelerate
 python-multipart
 google-genai
+psycopg2-binary
+numpy
+environ
+python-decouple
+langchain-postgres

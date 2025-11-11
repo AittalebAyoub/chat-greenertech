@@ -7,6 +7,7 @@ from langgraph.runtime import Runtime
 from langchain_core.runnables import RunnableConfig
 from typing import Any
 from langchain.chat_models import init_chat_model
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from dotenv import load_dotenv
 import os
 import os
@@ -14,8 +15,11 @@ import shutil
 from dotenv import load_dotenv
 from typing import TypedDict, Annotated
 from pydantic import BaseModel
-
-# --- IMPORTS LANGCHAIN / LANGGRAPH ---
+import psycopg2
+import numpy as np
+import os
+from dotenv import load_dotenv
+from decouple import config
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.output_parsers import JsonOutputParser
 from langchain.tools import tool
@@ -39,100 +43,142 @@ load_dotenv()
 FAISS_PATH = os.getenv("FAISS_INDEX_PATH")
 CHECKPOINTER = InMemorySaver()
 parser = JsonOutputParser(pydantic_object=RAGAnswer)
+os.environ["GOOGLE_API_KEY"] = os.getenv("GOOGLE_API_KEY")
 
-## ⚙️ Indexation et Mise à Jour FAISS
+
+# --- 1. Paramètres de Connexion ---
+DB_NAME = config("DB_NAME") 
+DB_USER = config("DB_USER")           
+DB_PASSWORD = config("DB_PASSWORD")
+DB_HOST = config("DB_HOST")
+DB_PORT = config("DB_PORT")
+
 
 def update_vector_store():
-    """
-    1. Supprime l'ancien index.
-    2. Récupère les documents, les segmente.
-    3. Crée et sauvegarde le NOUVEL index FAISS.
-    """
-    
-    # ÉTAPE 1 : SUPPRESSION DE L'ANCIEN INDEX 
-    if os.path.exists(FAISS_PATH):
-        try:
-            shutil.rmtree(FAISS_PATH) 
-            print(f"🗑️ Ancien index FAISS supprimé à l'emplacement : {FAISS_PATH}")
-        except Exception as e:
-            print(f"❌ Erreur lors de la suppression de l'ancien index : {e}")
-            pass 
-            
-    print("🚀 Début de l'indexation de la base de connaissances Strapi vers FAISS...")
-    
-    documents = fetch_all_content() 
-    
-    if not documents:
-        print("⚠️ Aucun document n'a été récupéré de Strapi. Indexation annulée.")
-        return
-
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1000, chunk_overlap=200, separators=["\n\n", "\n", " ", ""]
-    )
-    chunks = text_splitter.split_documents(documents)
-    print(f"📦 Documents segmentés en {len(chunks)} morceaux.")
-
-    embeddings = get_embeddings()
-    
-    # ÉTAPE 2 : CRÉATION DU NOUVEL INDEX FAISS
-    print(f"💾 Création de l'index FAISS et stockage dans : {FAISS_PATH}...")
+    conn = None
     try:
-        vector_store = FAISS.from_documents(chunks, embeddings)
-        vector_store.save_local(FAISS_PATH)
-        print("🎉 Indexation FAISS terminée avec succès !")
-    except Exception as e:
-        print(f"❌ ÉCHEC de la création/sauvegarde FAISS : {e}")
-
-
-load_dotenv()
-os.environ["GOOGLE_API_KEY"] = os.getenv("GOOGLE_API_KEY")
-FAISS_PATH = os.getenv("FAISS_INDEX_PATH")
-
-# Variable globale pour stocker l'instance du retriever chargé
-retriever = None
-
-
-def get_retriever():
-    """Charge l'index FAISS du disque et retourne l'objet retriever."""
-    global retriever
-    if retriever is not None:
-        return retriever
-        
-    try:
-        embeddings = get_embeddings()
-        vector_store = FAISS.load_local(
-            folder_path=FAISS_PATH, 
-            embeddings=embeddings, 
-            allow_dangerous_deserialization=True
+        # Établir la connexion
+        conn = psycopg2.connect(
+            dbname=DB_NAME,
+            user=DB_USER,
+            password=DB_PASSWORD,
+            host=DB_HOST,
+            port=DB_PORT,
+            client_encoding='UTF8'
         )
-        retriever = vector_store.as_retriever(search_kwargs={"k": 6})
-        return retriever
+        cur = conn.cursor()
+
+        # Création du table
+        cur.execute("DROP TABLE IF EXISTS documents;")
+        cur.execute("""
+            CREATE TABLE documents (
+                id bigserial PRIMARY KEY,
+                name text,
+                type text,
+                source text,
+                content text,
+                vector_embedding vector(3072)
+            );
+        """)
+
+        # Fétcher Documents : 
+        documents = fetch_all_content() 
+        
+        if not documents:
+            print("⚠️ Aucun document n'a été récupéré de Strapi. Indexation annulée.")
+            return
+
+        text_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=1000, chunk_overlap=200, separators=["\n\n", "\n", " ", ""]
+        )
+        chunks = text_splitter.split_documents(documents)
+        print(f"📦 Documents segmentés en {len(chunks)} morceaux.")
+
+        embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
+
+        for chunk in chunks : 
+                vect = embeddings.embed_query(chunk.page_content)
+                cur.execute(
+                    "INSERT INTO documents (name,type,source,content,vector_embedding) VALUES (%s, %s,%s, %s,%s)", 
+                    (
+                        chunk.metadata.get("name"),
+                        chunk.metadata.get("type"),
+                        chunk.metadata.get("source"),
+                        chunk.page_content,
+                        str(vect)
+                    )
+                )
+                conn.commit()
+        print("Indexation PGVector terminée avec succès !")
+        print(f"{len(chunks)} documents insérés.")
     except Exception as e:
-        print(f"Erreur de chargement FAISS/Retriever : {e}. Le retriever est désactivé.")
-        return None
+        print(f"ÉCHEC de la création/sauvegarde PGVector : {e}")
+    finally:
+        if conn:
+            cur.close()
+            conn.close()
+            print("\nConnexion PostgreSQL fermée.")
 
-# Vous pouvez commenter cette ligne si vous préférez un chargement paresseux dans la fonction d'outil.
-
-retriever = get_retriever() 
-# 2. Définir le Prompt Système
 
 
 @tool
-def retriever_tool(query: str) -> str:
+def get_context(query,k=4) :
+
     """
     Récupère les documents les plus pertinents de la base de connaissances 
     pour répondre à la question de l'utilisateur.
-    """
-    current_retriever = get_retriever() # Récupère l'instance globale
-    
-    if not current_retriever:
-        return "Erreur: Le retriever n'est pas initialisé. Aucune base de connaissances disponible."
-        
-    docs = current_retriever.invoke(query)
-    context = "\n---\n".join([doc.page_content for doc in docs])
-    
-    return "Contexte de l'entreprise:\n" + context
+    Récupère le contexte le plus pertinent de la base de données PGVector
 
+    Args:
+        query (str): La question de l'utilisateur.
+        k (int): Le nombre maximum de morceaux de contenu à retourner.
+
+    Returns:
+        str: Une chaîne de caractères contenant tout le contexte trouvé.
+    """
+
+    context = " "
+    conn = None
+    try:
+        # Établir la connexion
+        conn = psycopg2.connect(
+            dbname=DB_NAME,
+            user=DB_USER,
+            password=DB_PASSWORD,
+            host=DB_HOST,
+            port=DB_PORT,
+            client_encoding='UTF8'
+        )
+        cur = conn.cursor()
+        print("\nRecherche de similarité (distance cosinus) :")
+        
+        # Le vecteur de requête est converti en chaîne pour SQL
+        embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
+        query_vector_str = str(embeddings.embed_query(query))
+        cur.execute(f"""
+            SELECT
+                name,
+                type,
+                source,
+                content,
+                vector_embedding,
+                vector_embedding <=> '{query_vector_str}' AS cosine_distance
+            FROM documents
+            ORDER BY cosine_distance
+            LIMIT {k};
+        """)
+
+        for row in cur.fetchall():
+            name , _ , theme ,content , vector_embedding,distance = row
+            context += content + "\n "
+        return context 
+    finally:
+        if conn:
+            cur.close()
+            conn.close()
+            print("\nConnexion PostgreSQL fermée.")
+
+# 2. Définir le Prompt Système
 
 system_prompt = """Vous êtes GrennerChat, l'agent expert de l'entreprise GrennerTech.
 Votre rôle est de répondre aux questions des utilisateurs.
@@ -167,7 +213,7 @@ def trim_messages(state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
 # --- Initialisation de l'Agent (Globale pour la Mémoire) ---
 AGENT_INSTANCE = create_agent(
     model = init_chat_model(f"google_genai:{os.getenv('GOOGLE_MODEL_NAME')}"),
-    tools=[retriever_tool], 
+    tools=[get_context], 
     middleware=[trim_messages],
     checkpointer=InMemorySaver(), 
     system_prompt = system_prompt,
