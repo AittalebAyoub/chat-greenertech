@@ -14,7 +14,9 @@ import tempfile
 
 from typing import Optional
 from src.utils.api_utils import wave_file , get_audio
-# --- Configuration et Initialisation ---
+from fastapi import APIRouter, HTTPException, Body
+from typing import Dict, Any
+import asyncio
 
 # Charge les variables d'environnement
 load_dotenv() 
@@ -75,6 +77,7 @@ except Exception as e:
 def read_root():
     return {"message": "Bienvenue à l'API GreenTech RAG Agent. Utilisez l'endpoint /ask."}
 
+
 @app.post("/ask/{id_thread}", response_model=APIResponse)
 async def ask_agent(
     id_thread: str,
@@ -117,24 +120,17 @@ async def ask_agent(
     else:
         raise HTTPException(status_code=400, detail="Veuillez fournir un texte via 'query' ou un fichier audio via 'audio_file'.")
         
-    # --- 3. Logique RAG/Agent (votre code d'origine) ---
+    # --- 3. Logique RAG/Agent  ---
     try:
         print(f"--> Requête finale à l'agent : {user_query}")
         
         # Appel à votre fonction RAG structurée (generer_reponse)
         answer_dict = generer_reponse(user_query, id_thread)
-        
-       
-    
-        
         # Validation et retour de la réponse structurée
         response_data = RAGResponseData(**answer_dict)
-        audio_base64 , audio_mime_type = get_audio(response_data.reponse + " " + response_data.followup_question)
         return APIResponse(
             query=user_query,
-            response_data=response_data,
-            audio_base64=audio_base64,
-            audio_mime_type=audio_mime_type
+            response_data=response_data
         )
 
     except Exception as e:
@@ -206,3 +202,37 @@ def update_kb():
         }
     except Exception as e:
         return {"error": f"Erreur lors de la mise à jour de l'index: {str(e)}"}
+
+
+@app.post("/generate_audio/{id_thread}", response_model=Dict[str, Any])
+async def generate_audio(id_thread: str, full_text: str = Body(..., embed=True)):
+    """
+    Endpoint déclenché par le client pour générer l'audio (TTS) après la réception du texte complet.
+    
+    Args:
+        id_thread: L'ID du thread (pour référence).
+        full_text: Le texte complet accumulé par le client pendant la phase de streaming.
+        
+    Returns:
+        Un dictionnaire contenant l'audio encodé en Base64 et son type MIME.
+    """
+    
+    print(f"--> Début de la génération audio pour le thread {id_thread}")
+    print(f"Texte à synthétiser : {full_text[:100]}...")
+
+    try:
+
+        audio_base64, audio_mime_type = await asyncio.to_thread(get_audio, full_text)
+        
+        print(f"--> Génération audio terminée. Taille: {len(audio_base64)} octets Base64.")
+        
+        # --- 2. Retour de l'Audio au Client ---
+        return {
+            "audio_base64": audio_base64,
+            "audio_mime_type": audio_mime_type
+        }
+
+    except Exception as e:
+        print(f"Erreur interne lors de la génération audio : {e}")
+        # En cas d'erreur TTS, on informe le client
+        raise HTTPException(status_code=500, detail=f"Erreur serveur interne dans le service TTS: {str(e)}")

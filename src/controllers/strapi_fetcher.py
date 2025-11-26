@@ -6,6 +6,7 @@ from src.utils.api_utils import (
     extract_rich_text, 
     get_mapped_unit
 )
+from langchain_community.document_loaders import PyPDFLoader
 
 load_dotenv()
 
@@ -24,7 +25,45 @@ def _make_request(content_type: str) -> list:
         print(f"Erreur d'accès à Strapi pour {content_type}: {e}")
         return []
 
-
+def fetch_greenertech_pdf() -> list[Document]:
+    """
+    Charge un fichier PDF (data/greenertech.pdf) et le convertit en Documents LangChain.
+    Chaque page devient un Document séparé avec des métadonnées cohérentes.
+    """
+    
+    pdf_path = "./data/grennertech.pdf"
+    
+    if not os.path.exists(pdf_path):
+        raise FileNotFoundError(f"Le fichier PDF est introuvable : {pdf_path}")
+    
+    loader = PyPDFLoader(pdf_path)
+    pages = loader.load()  
+   
+    documents = []
+    
+    for page in pages:
+        # Création d'un texte enrichi pour ajouter du contexte
+        page_content = (
+            "**Présentation d'entreprise GreenerTech**\n"
+            f"Fichier : greenertech.pdf\n"
+            f"Page : {page.metadata.get('page', 'N/A')}\n"
+            "--------------------------------------\n"
+            f"{page.page_content}"
+        )
+        
+        documents.append(
+            Document(
+                page_content=page_content,
+                metadata={
+                    "source": "greenertech.pdf",
+                    "type": "PDF",
+                    "page": page.metadata.get("page", None)
+                }
+            )
+        )
+    
+    print(f"Chargement réussi : {len(documents)} pages PDF indexées.")
+    return documents
 
 # --- Méthode 1 : Fetch Services ---
 
@@ -76,8 +115,8 @@ def fetch_services() -> list[Document]:
         # --- 2. Création du page_content (inchangé) ---
         if service_id and (pitch or detailed_content):
             page_content = (
-                f"**FICHE TECHNIQUE SERVICE/SOLUTION**\n"
-                f"Titre du Service: {title}\n"
+                f"**Les SERVICE et SOLUTION propos par GrennerTech **\n"
+                f"Titre du Service et solution : {title}\n"
                 f"Synthèse (Pitch): {pitch}\n"
                 f"--------------------------------------\n"
                 f"DETAILS COMPLETS:\n{detailed_content}\n"
@@ -127,7 +166,7 @@ def fetch_blogs() -> list[Document]:
         if blog_id and blog_content:
             # Création du contenu de la page : inclure le titre et l'auteur pour le contexte
             page_content = (
-                f"**BLOG ARTICLE**\n"
+                f"**BLOG ARTICLE de GrennerTech **\n"
                 f"Titre: {title}\n"
                 f"Auteur: {author}\n"
                 f"Date: {pub_date} (Lecture: {read_time} min)\n"
@@ -168,6 +207,7 @@ def fetch_partners() -> list[Document]:
         if partner_id and name:
             # Création du contenu de la page : Très factuel.
             page_content = (
+                f"Les Partenaires de GrennerTech"
                 f"**FICHE PARTENAIRE STRATEGIQUE**\n"
                 f"Nom de l'Organisation: {name}\n"
                 f"Site Web: {website}\n"
@@ -193,6 +233,7 @@ def fetch_all_content() -> list[Document]:
     all_docs = []
     
     # Récupération des contenus principaux
+    all_docs.extend(fetch_greenertech_pdf())
     all_docs.extend(fetch_services())
     all_docs.extend(fetch_blogs()) 
     all_docs.extend(fetch_partners())

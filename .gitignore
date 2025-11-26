@@ -27,6 +27,7 @@ __pycache__/          # Fichiers compilés Python
 /chroma_data          
 /faiss_data  
 /audios
+
 # ------------------------------------
 # 5. Fichiers Systèmes et Editeurs
 # ------------------------------------
@@ -34,3 +35,5 @@ __pycache__/          # Fichiers compilés Python
 Thumbs.db             # Windows
 *.sublime-workspace
 *.vscode/
+
+data/

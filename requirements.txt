@@ -22,3 +22,4 @@ numpy
 environ
 python-decouple
 langchain-postgres
+pypdf

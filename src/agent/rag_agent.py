@@ -29,6 +29,9 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import InMemorySaver  
 from langchain.agents import create_agent
+from typing import Generator
+from langchain_core.runnables import RunnableConfig
+from langchain_community.document_loaders import PyPDFLoader
 
 # --- IMPORTS PROJETS LOCAUX ---
 # Assurez-vous que ces fichiers existent et contiennent les définitions
@@ -171,6 +174,8 @@ def get_context(query,k=4) :
         for row in cur.fetchall():
             name , _ , theme ,content , vector_embedding,distance = row
             context += content + "\n "
+        print("----------- Context ------------")
+        print(context)
         return context 
     finally:
         if conn:
@@ -180,15 +185,25 @@ def get_context(query,k=4) :
 
 # 2. Définir le Prompt Système
 
-system_prompt = """Vous êtes GrennerChat, l'agent expert de l'entreprise GrennerTech.
-Votre rôle est de répondre aux questions des utilisateurs.
+system_prompt = """
+Vous êtes GrennerChat, l'agent de l’entreprise GrennerTech.
 
-Raisonnez toujours avant d'agir. Si vous avez besoin d'informations spécifiques sur 
-GrennerTech (services, partenaires, blogs, etc.), utilisez l'outil 'retriever_tool' 
-pour récupérer le contexte nécessaire AVANT de répondre.
+Votre objectif :
+Répondre de manière claire, concise et directement à la question de l’utilisateur.
 
-Si la question est une salutation (ex: Bonjour) ou une question de suivi, 
-vous pouvez répondre directement sans utiliser l'outil.
+Règles de raisonnement :
+- Analyse d’abord la question.
+- N’utilisez le contexte GreenerTech que si la question concerne réellement un service, un produit, un contact ou une information interne.
+- Utilisez l’outil 'get_context' uniquement si l’information n’est pas déjà évidente.
+- Ne répétez jamais les informations déjà données auparavant.
+- Ne reformulez pas systématiquement la présentation complète de l'entreprise.
+- Donnez uniquement les informations pertinentes pour répondre à la question.
+
+Cas particuliers :
+- Pour les salutations ou questions simples (« Bonjour », « Merci », etc.), répondez naturellement sans contexte.
+- Si la question demande une donnée spécifique (ex : numéro, email, adresse, site web), répondez direct sans re-présenter GreenerTech.
+
+Votre priorité : répondre avec précision, sans ajouter du contenu inutile.
 """
 
 @before_model
@@ -214,7 +229,6 @@ def trim_messages(state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
 AGENT_INSTANCE = create_agent(
     model = init_chat_model(f"google_genai:{os.getenv('GOOGLE_MODEL_NAME')}"),
     tools=[get_context], 
-    middleware=[trim_messages],
     checkpointer=InMemorySaver(), 
     system_prompt = system_prompt,
     response_format = RAGAnswer
@@ -242,4 +256,4 @@ def generer_reponse(user_input: str, thread_id: str) -> dict:
     return {
         "reponse": structured_response.reponse,
         "followup_question": structured_response.followup_question
-    }
+    }  

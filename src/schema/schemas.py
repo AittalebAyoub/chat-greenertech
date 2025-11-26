@@ -27,8 +27,6 @@ class RAGResponseData(BaseModel):
 class APIResponse(BaseModel):
     query: str
     response_data: RAGResponseData
-    audio_base64: Optional[str] = None
-    audio_mime_type: Optional[str] = None
     status: str = "success"
 
 # ===== STATE DEFINITION =====

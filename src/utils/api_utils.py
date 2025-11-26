@@ -100,6 +100,8 @@ def get_audio(agent_reponse):
         audio_data_bytes = response.candidates[0].content.parts[0].inline_data.data
         mime_type = response.candidates[0].content.parts[0].inline_data.mime_type 
         file_name = 'audios/out_audio.wav'
+        
+        # Créer le fichier WAV complet
         wave_file(
             filename=file_name, 
             pcm=audio_data_bytes, 
@@ -107,12 +109,17 @@ def get_audio(agent_reponse):
             rate=24000, 
             sample_width=2 
         )
-        # 4. Encodage de l'audio en Base64
-        audio_base64 = base64.b64encode(audio_data_bytes).decode('utf-8')
+        
+        # ✅ CORRECTION : Lire le fichier WAV complet (pas juste les données PCM)
+        with open(file_name, 'rb') as wav_file:
+            wav_complete_bytes = wav_file.read()
+        
+        # Encodage du fichier WAV complet en Base64
+        audio_base64 = base64.b64encode(wav_complete_bytes).decode('utf-8')
 
-        # 5. Retour de la réponse JSON complète
-        return audio_base64 , mime_type 
+        # Retour avec le bon mime_type
+        return audio_base64, "audio/wav"
 
     except Exception as e:
         print(f'utils erreur ; {e}')
-        return None , "audio/wav"
+        return None, "audio/wav"
