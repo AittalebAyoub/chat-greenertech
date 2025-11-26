@@ -41,37 +41,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-device = "cuda:0" if torch.cuda.is_available() else "cpu"
-torch_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
 
-model_id = "openai/whisper-small"
-
-# Les variables globales (pipe) pour être accessibles dans l'endpoint
-pipe = None
-
-try:
-    print("--- Chargement du modèle Whisper (STT) ---")
-    model = AutoModelForSpeechSeq2Seq.from_pretrained(
-        model_id, torch_dtype=torch_dtype, low_cpu_mem_usage=True, use_safetensors=True
-    )
-    model.to(device)
-
-    processor = AutoProcessor.from_pretrained(model_id)
-
-    pipe = pipeline(
-        "automatic-speech-recognition",
-        model=model,
-        tokenizer=processor.tokenizer,
-        feature_extractor=processor.feature_extractor,
-        torch_dtype=torch_dtype,
-        device=device,
-    )
-    print("Modèle Whisper chargé avec succès.")
-except Exception as e:
-    print(f"Erreur FATALE lors du chargement de Whisper : {e}")
-    # Si le chargement échoue, l'API ne pourra pas traiter l'audio, mais elle continuera pour le texte si possible.
-
-# --- Endpoints FastAPI ---
 
 @app.get("/")
 def read_root():
@@ -88,37 +58,8 @@ async def ask_agent(
     Endpoint principal pour interroger l'agent RAG avec mémoire, supportant les entrées texte et audio.
     """
     
-    user_query = None
     
-    # 2.1. --- Traitement de l'Audio (Prioritaire) ---
-    if audio_file and audio_file.filename and pipe is not None:
-        
-        # Vérification des capacités
-        if pipe is None:
-             raise HTTPException(status_code=503, detail="Le service de reconnaissance vocale n'est pas disponible.")
-        
-        # Sauvegarde temporaire
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp_file:
-            tmp_file.write(await audio_file.read())
-            tmp_file_path = tmp_file.name
-            
-        try:
-            # Transcription STT (Votre pipeline Whisper)
-            print(f"--> Transcription de l'audio pour le thread {id_thread}...")
-            transcription_result = pipe(tmp_file_path)
-            user_query = transcription_result["text"]
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Erreur de transcription audio: {str(e)}")
-        finally:
-            os.remove(tmp_file_path) # Nettoyage
-
-    # 2.2. --- Traitement du Texte Saisi ---
-    elif query:
-        user_query = query
-    
-    # 2.3. --- Validation de l'Entrée ---
-    else:
-        raise HTTPException(status_code=400, detail="Veuillez fournir un texte via 'query' ou un fichier audio via 'audio_file'.")
+    user_query = query
         
     # --- 3. Logique RAG/Agent  ---
     try:
@@ -236,7 +177,3 @@ async def generate_audio(id_thread: str, full_text: str = Body(..., embed=True))
         print(f"Erreur interne lors de la génération audio : {e}")
         # En cas d'erreur TTS, on informe le client
         raise HTTPException(status_code=500, detail=f"Erreur serveur interne dans le service TTS: {str(e)}")
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 8000))
-    uvicorn.run(app, host="0.0.0.0", port=port)
