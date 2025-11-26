@@ -236,3 +236,7 @@ async def generate_audio(id_thread: str, full_text: str = Body(..., embed=True))
         print(f"Erreur interne lors de la génération audio : {e}")
         # En cas d'erreur TTS, on informe le client
         raise HTTPException(status_code=500, detail=f"Erreur serveur interne dans le service TTS: {str(e)}")
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)
