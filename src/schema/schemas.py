@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Annotated, TypedDict
+from typing import Annotated, TypedDict , List
 from langchain_core.messages import BaseMessage, HumanMessage
 from typing import Optional
 
@@ -15,6 +15,8 @@ class RAGAnswer(BaseModel):
         description="Une question de suivi pertinente que l'agent propose à l'utilisateur pour l'inciter à continuer la conversation ou à explorer des détails connexes (Ex: 'Voulez-vous en savoir plus sur les tarifs ?'). Retournez une chaîne vide ('') si la réponse est finale et ne nécessite pas de suivi."
     )
 
+    suggested_tags: List[str]
+
 
 class QueryRequest(BaseModel):
     query: str = Field(description="La question de l'utilisateur à l'agent RAG.")
@@ -22,6 +24,7 @@ class QueryRequest(BaseModel):
 class RAGResponseData(BaseModel):
     reponse: str
     followup_question: str
+    suggested_tags: list
 
 # Schéma complet de la réponse API
 class APIResponse(BaseModel):
